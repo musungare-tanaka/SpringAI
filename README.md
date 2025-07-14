@@ -63,7 +63,9 @@ That's it! Your app is running! 🎉
        - `SPRING_DATASOURCE_USERNAME` = `postgres`
        - `SPRING_DATASOURCE_PASSWORD` = `your-password`
      - IMPORTANT: Don't mix username/password with the URL!
-     - The app will try to set up the database automatically, but if it doesn't work, you might need to ask Railway support to enable the "pgvector" extension.
+     - SUPER IMPORTANT: This app needs a special feature called "pgvector" in the database. The app will try to set this up automatically, but if you see errors about "vector type does not exist", you'll need to:
+       1. Ask Railway support to enable the "pgvector" extension for your database
+       2. Restart your app after they've enabled it
 
    - Railway will build and start your app automatically!
 
@@ -85,10 +87,12 @@ That's all! Now anyone on the internet can use your app! 🚀
   ```
   Do NOT include username and password in the URL itself.
 
-- **SQL grammar errors**: If you see errors like "bad SQL grammar" or "relation vector_store does not exist", the application will now try to create the necessary tables and indexes automatically. Check the logs for more information. If you still see errors, you might need to:
+- **SQL grammar errors**: If you see errors like "bad SQL grammar", "relation vector_store does not exist", "type vector does not exist", or "Unknown type vector", the application will now try to create the necessary tables and indexes automatically. Check the logs for more information. If you still see errors, you might need to:
   1. Make sure your database user has permission to create tables and extensions
   2. Ask Railway support to enable the pgvector extension for your database
   3. Try restarting your application after the pgvector extension is enabled
+
+  The "type vector does not exist" error specifically means that the pgvector extension is not properly installed or enabled in your PostgreSQL database. This extension is required for vector similarity search. The application will now provide a more helpful error message when this happens, but you'll still need to ensure the extension is enabled.
 - **Need more help**: Click the "Support" button in Railway
 
 ## Detailed Docker Deployment
@@ -173,6 +177,10 @@ Once your code is on GitHub, you can deploy it to Railway:
      ```
    - IMPORTANT: Do NOT include username and password in the URL itself
    - NOTE: The application will attempt to enable the pgvector extension and create necessary tables automatically. If you encounter issues, you may need to manually enable the pgvector extension in your Railway PostgreSQL database.
+   - IMPORTANT: The pgvector extension is REQUIRED for this application to work properly. If you see errors like "type vector does not exist" or "Unknown type vector", it means the extension is not properly enabled. You may need to:
+     1. Contact Railway support to enable the pgvector extension for your database
+     2. Ensure your database user has the necessary permissions to create extensions
+     3. Manually run `CREATE EXTENSION vector;` in your database if possible
 
 6. Set up a Railway volume for persistent storage (if using Option 1):
    - Go to the "Volumes" tab in your Railway project
