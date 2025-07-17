@@ -23,11 +23,19 @@ public class JoinaiController {
     // Session keys for storing data
     private static final String SESSION_PENDING_QUESTION = "pendingQuestion";
     private static final String SESSION_PENDING_TIMESTAMP = "pendingTimestamp";
+    private static final String SESSION_CONVERSATION_HISTORY = "conversationHistory";
+    private static final String SESSION_LAST_RESPONSE = "lastResponse";
 
     private static final String PROMPT = """
             Your task is to answer the questions about the Joinai. Use the information from the DOCUMENTS
             section to provide accurate answers. If unsure or if the answer isn't found in the DOCUMENTS section,
             simply state that you don't know the answer, I recommend you should contact support.
+
+            If the user indicates your previous answer was incorrect or they need more information,
+            try to provide a better, more detailed response based on the available information.
+
+            PREVIOUS CONVERSATION (if any):
+            {conversationHistory}
 
             QUESTION:
             {input}
@@ -109,12 +117,23 @@ public class JoinaiController {
         }
 
         try {
+            // Get conversation history from session
+            String conversationHistory = (String) session.getAttribute(SESSION_CONVERSATION_HISTORY);
+            String lastResponse = (String) session.getAttribute(SESSION_LAST_RESPONSE);
+
+            // Check if this is a follow-up question indicating the previous answer was incorrect
+            boolean isFollowUp = isFollowUpQuestion(question, lastResponse);
+            if (isFollowUp) {
+                System.out.println("Detected follow-up question indicating previous answer was incorrect");
+            }
+
             // Get AI response
             String documents = findSimilarData(question);
             PromptTemplate template = new PromptTemplate(PROMPT);
             Map<String, Object> promptParameters = new HashMap<>();
             promptParameters.put("input", question);
             promptParameters.put("documents", documents);
+            promptParameters.put("conversationHistory", conversationHistory != null ? conversationHistory : "No previous conversation");
 
             String response = chatModel
                     .call(template.create(promptParameters))
@@ -123,6 +142,11 @@ public class JoinaiController {
                     .getText();
 
             System.out.println("AI Response: " + response);
+
+            // Update conversation history
+            String updatedHistory = updateConversationHistory(conversationHistory, question, response);
+            session.setAttribute(SESSION_CONVERSATION_HISTORY, updatedHistory);
+            session.setAttribute(SESSION_LAST_RESPONSE, response);
 
             // STEP 6: Check if AI doesn't know the answer
             if (isUnknownResponse(response)) {
@@ -231,6 +255,58 @@ public class JoinaiController {
         }
 
         return null;
+    }
+
+    /**
+     * Check if the question indicates the previous answer was incorrect
+     */
+    private boolean isFollowUpQuestion(String question, String lastResponse) {
+        if (question == null || question.isBlank() || lastResponse == null || lastResponse.isBlank()) {
+            return false;
+        }
+
+        String lowerQuestion = question.toLowerCase();
+        return lowerQuestion.contains("wrong") ||
+               lowerQuestion.contains("incorrect") ||
+               lowerQuestion.contains("not right") ||
+               lowerQuestion.contains("that's not") ||
+               lowerQuestion.contains("that is not") ||
+               lowerQuestion.contains("that isn't") ||
+               lowerQuestion.contains("that's incorrect") ||
+               lowerQuestion.contains("not true") ||
+               lowerQuestion.contains("false") ||
+               lowerQuestion.contains("try again") ||
+               lowerQuestion.contains("not what i") ||
+               lowerQuestion.contains("not what i'm asking") ||
+               lowerQuestion.contains("not what i am asking") ||
+               lowerQuestion.contains("not what i asked") ||
+               lowerQuestion.contains("not what i meant") ||
+               lowerQuestion.contains("not what i was asking");
+    }
+
+    /**
+     * Update conversation history with new question and response
+     */
+    private String updateConversationHistory(String existingHistory, String question, String response) {
+        StringBuilder history = new StringBuilder();
+
+        // Add existing history if available
+        if (existingHistory != null && !existingHistory.isBlank()) {
+            history.append(existingHistory).append("\n\n");
+        }
+
+        // Add new question and response
+        history.append("User: ").append(question).append("\n");
+        history.append("AI: ").append(response);
+
+        // Limit history length to prevent token overflow
+        String result = history.toString();
+        if (result.length() > 4000) {
+            // If too long, keep only the most recent part
+            return result.substring(result.length() - 4000);
+        }
+
+        return result;
     }
 
     private String findSimilarData(String question) {
