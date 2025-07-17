@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @RestController
+@CrossOrigin("*")
 public class JoinaiController {
 
     private final ChatModel chatModel;
@@ -21,15 +22,15 @@ public class JoinaiController {
 
     private static final String PROMPT = """
             Your task is to answer the questions about the Joinai. Use the information from the DOCUMENTS
-            section to provide accurate answers. If unsure or if the answer isn't found in the DOCUMENTS section, 
-            simply state that you don't know the answer and should contact support.
+            section to provide accurate answers. If unsure or if the answer isn't found in the DOCUMENTS section,\s
+            simply state that you don't know the answer , I recommend you should contact support.
 
             QUESTION:
             {input}
 
             DOCUMENTS:
             {documents}
-            """;
+           \s""";
 
     public JoinaiController(ChatModel chatModel, VectorStore vectorStore) {
         this.chatModel = chatModel;
