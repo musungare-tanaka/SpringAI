@@ -48,9 +48,25 @@ public class JoinaiController {
             (email == null || email.isBlank())) {
             // This looks like an email submission in the question field
             System.out.println("Detected email submission in question field: " + question);
+
+            // Extract just the email part
+            String extractedEmail = extractEmail(question);
+            if (extractedEmail == null) {
+                // Fallback to the original behavior if extraction fails
+                extractedEmail = question.trim();
+            }
+
             // Store the email for future use
-            request.setEmail(question.trim());
-            return "Thank you! We've received your email address (" + question.trim() + ") and our support team will contact you soon.";
+            request.setEmail(extractedEmail);
+
+            // Get the original question if available
+            String originalQuestion = request.getOriginalQuestion();
+            if (originalQuestion != null && !originalQuestion.isBlank()) {
+                System.out.println("User email for follow-up: " + extractedEmail + " | Question: " + originalQuestion);
+                return "Thank you! We've received your email address (" + extractedEmail + ") and our support team will contact you soon regarding your question: \"" + originalQuestion + "\"";
+            } else {
+                return "Thank you! We've received your email address (" + extractedEmail + ") and our support team will contact you soon.";
+            }
         }
 
         if (question == null || question.isBlank()) {
@@ -74,10 +90,14 @@ public class JoinaiController {
             if (response.toLowerCase().contains("don't know") || 
                 response.toLowerCase().contains("don't have") || 
                 response.toLowerCase().contains("contact support")) {
+                // Store the original question that led to this email request
+                request.setOriginalQuestion(question);
+                System.out.println("Storing original question for follow-up: " + question);
+
                 if (email != null && !email.isBlank()) {
-                    System.out.println("User email for follow-up: " + email);
+                    System.out.println("User email for follow-up: " + email + " | Question: " + question);
                 } else {
-                    System.out.println("No email provided for follow-up.");
+                    System.out.println("No email provided for follow-up. Question: " + question);
                     // Modify the response to ask for the user's email
                     response += "\n\nPlease provide your email address so our support team can follow up with you directly.";
                 }
@@ -92,13 +112,35 @@ public class JoinaiController {
 
 
     /**
-     * Checks if a string is likely to be an email address.
-     * This is a simple validation that checks for basic email format.
+     * Checks if a string contains an email address.
+     * This validation checks for basic email format within the text.
+     * @return true if an email is found in the text
      */
     private boolean isLikelyEmail(String text) {
-        // Basic email pattern check
+        // Basic email pattern check that finds an email within the text
         String trimmedText = text.trim();
-        return trimmedText.matches("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
+        return trimmedText.matches(".*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}.*");
+    }
+
+    /**
+     * Extracts an email address from a string if present.
+     * @param text The text to extract an email from
+     * @return The extracted email address or null if none found
+     */
+    private String extractEmail(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+
+        // Use regex to find the email pattern
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+        java.util.regex.Matcher matcher = pattern.matcher(text.trim());
+
+        if (matcher.find()) {
+            return matcher.group();
+        }
+
+        return null;
     }
 
     private String findSimilarData(String question) {

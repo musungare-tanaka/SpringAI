@@ -3,6 +3,7 @@ package org.example.testai;
 public class QuestionRequest {
     private String question;
     private String email;
+    private String originalQuestion;
 
     public String getQuestion() {
         return question;
@@ -18,5 +19,13 @@ public class QuestionRequest {
 
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    public String getOriginalQuestion() {
+        return originalQuestion;
+    }
+
+    public void setOriginalQuestion(String originalQuestion) {
+        this.originalQuestion = originalQuestion;
     }
 }
