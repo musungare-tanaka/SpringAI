@@ -1,9 +1,11 @@
 package org.example.testai;
 
+import org.example.testai.service.SupportTicketService;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.PromptTemplate;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.ai.vectorstore.SearchRequest;
 
@@ -19,6 +21,7 @@ public class JoinaiController {
 
     private final ChatModel chatModel;
     private final VectorStore vectorStore;
+    private final SupportTicketService supportTicketService;
 
     // Session keys for storing data
     private static final String SESSION_PENDING_QUESTION = "pendingQuestion";
@@ -44,9 +47,13 @@ public class JoinaiController {
             {documents}
             """;
 
-    public JoinaiController(ChatModel chatModel, VectorStore vectorStore) {
+
+
+    @Autowired
+    public JoinaiController(ChatModel chatModel, VectorStore vectorStore, SupportTicketService supportTicketService) {
         this.chatModel = chatModel;
         this.vectorStore = vectorStore;
+        this.supportTicketService = supportTicketService;
     }
 
     /**
@@ -75,9 +82,8 @@ public class JoinaiController {
                 isLikelyEmail(question) &&
                 (email == null || email.isBlank())) {
 
-            System.out.println("Detected email submission in question field");
 
-            // Extract the email from the question
+
             String extractedEmail = extractEmail(question);
             if (extractedEmail == null) {
                 extractedEmail = question.trim();
@@ -141,7 +147,6 @@ public class JoinaiController {
                     .getOutput()
                     .getText();
 
-            System.out.println("AI Response: " + response);
 
             // Update conversation history
             String updatedHistory = updateConversationHistory(conversationHistory, question, response);
@@ -197,15 +202,10 @@ public class JoinaiController {
         System.out.println("   Question: " + question);
         System.out.println("   Timestamp: " + new java.util.Date(timestamp != null ? timestamp : System.currentTimeMillis()));
 
-        // TODO: Implement your actual support ticket creation logic here
-        // Examples:
-        // - Send email to support team
-        // - Save to database
-        // - Add to support queue
-        // - Send to external ticketing system
+        // TODO: Implementation of subject for title
+        supportTicketService.sendTicket(email,"subject", question);
 
-        // For now, just log it
-        System.out.println("✅ Support ticket created successfully");
+
     }
 
     /**
