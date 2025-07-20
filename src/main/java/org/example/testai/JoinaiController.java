@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.ai.vectorstore.SearchRequest;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.util.HashMap;
 import java.util.List;
@@ -16,7 +17,10 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @RestController
-@CrossOrigin("*")
+@CrossOrigin(
+        origins = "http://localhost:3000",
+        allowCredentials = "true"
+)
 public class JoinaiController {
 
     private final ChatModel chatModel;
@@ -47,8 +51,6 @@ public class JoinaiController {
             {documents}
             """;
 
-
-
     @Autowired
     public JoinaiController(ChatModel chatModel, VectorStore vectorStore, SupportTicketService supportTicketService) {
         this.chatModel = chatModel;
@@ -59,70 +61,103 @@ public class JoinaiController {
     /**
      * Get client IP address for logging/debugging
      */
-    private String getClientIpAddress(QuestionRequest request) {
-        // This is a simplified version - in a real web app you'd get this from HttpServletRequest
-        return "Unknown IP";
+    private String getClientIpAddress(HttpServletRequest request) {
+        String xForwardedFor = request.getHeader("X-Forwarded-For");
+        if (xForwardedFor != null && !xForwardedFor.isEmpty()) {
+            return xForwardedFor.split(",")[0].trim();
+        }
+
+        String xRealIp = request.getHeader("X-Real-IP");
+        if (xRealIp != null && !xRealIp.isEmpty()) {
+            return xRealIp;
+        }
+
+        return request.getRemoteAddr();
     }
 
     @PostMapping("/simplify-question")
-    public String simplify(@RequestBody QuestionRequest request, HttpSession session) {
+    public Map<String, Object> simplify(@RequestBody QuestionRequest request,
+                                        HttpServletRequest httpRequest,
+                                        HttpSession session) {
         String question = request.getQuestion();
         String email = request.getEmail();
 
         System.out.println("=== NEW REQUEST ===");
         System.out.println("Session ID: " + session.getId());
-        System.out.println("User IP: " + getClientIpAddress(request));
+        System.out.println("User IP: " + getClientIpAddress(httpRequest));
         System.out.println("Question: " + question);
         System.out.println("Email: " + email);
         System.out.println("Session Creation Time: " + new java.util.Date(session.getCreationTime()));
         System.out.println("Session Last Accessed: " + new java.util.Date(session.getLastAccessedTime()));
+        System.out.println("Session IsNew: " + session.isNew());
 
-        // STEP 1: Check if this looks like an email submission
-        if (question != null && !question.isBlank() &&
-                isLikelyEmail(question) &&
-                (email == null || email.isBlank())) {
+        // Debug: Print all session attributes
+        System.out.println("Current session attributes:");
+        session.getAttributeNames().asIterator().forEachRemaining(attr ->
+                System.out.println("  " + attr + " = " + session.getAttribute(attr))
+        );
 
-
-
-            String extractedEmail = extractEmail(question);
-            if (extractedEmail == null) {
-                extractedEmail = question.trim();
-            }
-
-            System.out.println("Extracted email: " + extractedEmail);
-
-            // STEP 2: Retrieve the original question from session
-            String originalQuestion = (String) session.getAttribute(SESSION_PENDING_QUESTION);
-            Long timestamp = (Long) session.getAttribute(SESSION_PENDING_TIMESTAMP);
-
-            System.out.println("Original question from session: " + originalQuestion);
-
-            if (originalQuestion != null && !originalQuestion.isBlank()) {
-                System.out.println("✅ SUCCESS: Found original question in session");
-
-                // STEP 3: Process the support ticket
-                processSupportTicket(extractedEmail, originalQuestion, timestamp);
-
-                // STEP 4: Clean up session
-                session.removeAttribute(SESSION_PENDING_QUESTION);
-                session.removeAttribute(SESSION_PENDING_TIMESTAMP);
-
-                return "Thank you! We've received your email address (" + extractedEmail +
-                        ") and our support team will contact you soon regarding your question: \"" +
-                        originalQuestion + "\"";
-            } else {
-                System.out.println("⚠️ WARNING: No original question found in session");
-                return "Thank you! We've received your email address (" + extractedEmail +
-                        ") and our support team will contact you soon.";
-            }
-        }
-
-        // STEP 5: Handle regular questions
-        if (question == null || question.isBlank()) {
-            question = "What is joinai";
-        }
+        Map<String, Object> response = new HashMap<>();
 
         try {
+            // STEP 1: Check if this looks like an email submission
+            if (question != null && !question.isBlank() &&
+                    isLikelyEmail(question) &&
+                    (email == null || email.isBlank())) {
+
+                String extractedEmail = extractEmail(question);
+                if (extractedEmail == null) {
+                    extractedEmail = question.trim();
+                }
+
+                System.out.println("Extracted email: " + extractedEmail);
+
+                // STEP 2: Retrieve the original question from session
+                String originalQuestion = (String) session.getAttribute(SESSION_PENDING_QUESTION);
+                Long timestamp = (Long) session.getAttribute(SESSION_PENDING_TIMESTAMP);
+
+                System.out.println("Original question from session: " + originalQuestion);
+
+                if (originalQuestion != null && !originalQuestion.isBlank()) {
+                    System.out.println("✅ SUCCESS: Found original question in session");
+
+                    // STEP 3: Process the support ticket
+                    processSupportTicket(extractedEmail, originalQuestion, timestamp);
+
+                    // STEP 4: Clean up session
+                    session.removeAttribute(SESSION_PENDING_QUESTION);
+                    session.removeAttribute(SESSION_PENDING_TIMESTAMP);
+
+                    String responseText = "Thank you! We've received your email address (" + extractedEmail +
+                            ") and our support team will contact you soon regarding your question: \"" +
+                            originalQuestion + "\"";
+
+                    response.put("message", responseText);
+                    response.put("type", "success");
+                    response.put("sessionId", session.getId());
+                    return response;
+                } else {
+                    System.out.println("⚠️ WARNING: No original question found in session");
+
+                    // Fallback: Still create a support ticket with just the email
+                    processSupportTicket(extractedEmail, "User provided email but no original question found", System.currentTimeMillis());
+
+                    String responseText = "Thank you! We've received your email address (" + extractedEmail +
+                            ") and our support team will contact you soon.";
+
+                    response.put("message", responseText);
+                    response.put("type", "warning");
+                    response.put("sessionId", session.getId());
+                    response.put("warning", "Original question not found in session");
+                    return response;
+                }
+            }
+
+            // STEP 5: Handle regular questions
+            if (question == null || question.isBlank()) {
+                question = "What is joinai";
+            }
+
             // Get conversation history from session
             String conversationHistory = (String) session.getAttribute(SESSION_CONVERSATION_HISTORY);
             String lastResponse = (String) session.getAttribute(SESSION_LAST_RESPONSE);
@@ -141,26 +176,28 @@ public class JoinaiController {
             promptParameters.put("documents", documents);
             promptParameters.put("conversationHistory", conversationHistory != null ? conversationHistory : "No previous conversation");
 
-            String response = chatModel
+            String aiResponse = chatModel
                     .call(template.create(promptParameters))
                     .getResult()
                     .getOutput()
                     .getText();
 
-
             // Update conversation history
-            String updatedHistory = updateConversationHistory(conversationHistory, question, response);
+            String updatedHistory = updateConversationHistory(conversationHistory, question, aiResponse);
             session.setAttribute(SESSION_CONVERSATION_HISTORY, updatedHistory);
-            session.setAttribute(SESSION_LAST_RESPONSE, response);
+            session.setAttribute(SESSION_LAST_RESPONSE, aiResponse);
 
             // STEP 6: Check if AI doesn't know the answer
-            if (isUnknownResponse(response)) {
+            if (isUnknownResponse(aiResponse)) {
                 System.out.println("🔍 AI doesn't know the answer - preparing for email collection");
 
                 if (email != null && !email.isBlank()) {
                     // User provided email immediately
                     System.out.println("Email provided with question - processing support ticket");
                     processSupportTicket(email, question, System.currentTimeMillis());
+
+                    response.put("message", aiResponse + "\n\nWe've also forwarded your question to our support team at " + email);
+                    response.put("type", "support_ticket_created");
                 } else {
                     // STEP 7: Store question in session and ask for email
                     session.setAttribute(SESSION_PENDING_QUESTION, question);
@@ -169,16 +206,28 @@ public class JoinaiController {
                     System.out.println("📝 Stored question in session: " + question);
                     System.out.println("Session will expire in: " + session.getMaxInactiveInterval() + " seconds");
 
-                    response += "\n\nPlease provide your email address so our support team can follow up with you directly.";
+                    aiResponse += "\n\nPlease provide your email address so our support team can follow up with you directly.";
+
+                    response.put("message", aiResponse);
+                    response.put("type", "email_required");
+                    response.put("pendingQuestion", question);
                 }
+            } else {
+                response.put("message", aiResponse);
+                response.put("type", "answer");
             }
 
+            response.put("sessionId", session.getId());
             return response;
 
         } catch (Exception e) {
             System.err.println("Error processing request: " + e.getMessage());
             e.printStackTrace();
-            return "An error occurred while processing your request. Please try again.";
+
+            response.put("message", "An error occurred while processing your request. Please try again.");
+            response.put("type", "error");
+            response.put("sessionId", session.getId());
+            return response;
         }
     }
 
@@ -203,32 +252,47 @@ public class JoinaiController {
         System.out.println("   Timestamp: " + new java.util.Date(timestamp != null ? timestamp : System.currentTimeMillis()));
 
         // TODO: Implementation of subject for title
-        supportTicketService.sendTicket(email,"subject", question);
-
-
+        supportTicketService.sendTicket(email, "Support Request - AI Assistant", question);
     }
 
     /**
-     * Optional: Add endpoint to check session status (for debugging)
+     * Check session status endpoint (for debugging)
      */
     @GetMapping("/session-status")
     public Map<String, Object> getSessionStatus(HttpSession session) {
         Map<String, Object> status = new HashMap<>();
         status.put("sessionId", session.getId());
+        status.put("isNew", session.isNew());
+        status.put("creationTime", new java.util.Date(session.getCreationTime()));
+        status.put("lastAccessedTime", new java.util.Date(session.getLastAccessedTime()));
+        status.put("maxInactiveInterval", session.getMaxInactiveInterval());
         status.put("pendingQuestion", session.getAttribute(SESSION_PENDING_QUESTION));
         status.put("pendingTimestamp", session.getAttribute(SESSION_PENDING_TIMESTAMP));
-        status.put("maxInactiveInterval", session.getMaxInactiveInterval());
+
+        // List all session attributes
+        Map<String, Object> attributes = new HashMap<>();
+        session.getAttributeNames().asIterator().forEachRemaining(attr ->
+                attributes.put(attr, session.getAttribute(attr))
+        );
+        status.put("attributes", attributes);
+
         return status;
     }
 
     /**
-     * Optional: Add endpoint to clear session (for debugging)
+     * Clear session endpoint (for debugging)
      */
     @PostMapping("/clear-session")
-    public String clearSession(HttpSession session) {
+    public Map<String, Object> clearSession(HttpSession session) {
         session.removeAttribute(SESSION_PENDING_QUESTION);
         session.removeAttribute(SESSION_PENDING_TIMESTAMP);
-        return "Session cleared";
+        session.removeAttribute(SESSION_CONVERSATION_HISTORY);
+        session.removeAttribute(SESSION_LAST_RESPONSE);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("message", "Session cleared");
+        result.put("sessionId", session.getId());
+        return result;
     }
 
     /**
@@ -267,21 +331,21 @@ public class JoinaiController {
 
         String lowerQuestion = question.toLowerCase();
         return lowerQuestion.contains("wrong") ||
-               lowerQuestion.contains("incorrect") ||
-               lowerQuestion.contains("not right") ||
-               lowerQuestion.contains("that's not") ||
-               lowerQuestion.contains("that is not") ||
-               lowerQuestion.contains("that isn't") ||
-               lowerQuestion.contains("that's incorrect") ||
-               lowerQuestion.contains("not true") ||
-               lowerQuestion.contains("false") ||
-               lowerQuestion.contains("try again") ||
-               lowerQuestion.contains("not what i") ||
-               lowerQuestion.contains("not what i'm asking") ||
-               lowerQuestion.contains("not what i am asking") ||
-               lowerQuestion.contains("not what i asked") ||
-               lowerQuestion.contains("not what i meant") ||
-               lowerQuestion.contains("not what i was asking");
+                lowerQuestion.contains("incorrect") ||
+                lowerQuestion.contains("not right") ||
+                lowerQuestion.contains("that's not") ||
+                lowerQuestion.contains("that is not") ||
+                lowerQuestion.contains("that isn't") ||
+                lowerQuestion.contains("that's incorrect") ||
+                lowerQuestion.contains("not true") ||
+                lowerQuestion.contains("false") ||
+                lowerQuestion.contains("try again") ||
+                lowerQuestion.contains("not what i") ||
+                lowerQuestion.contains("not what i'm asking") ||
+                lowerQuestion.contains("not what i am asking") ||
+                lowerQuestion.contains("not what i asked") ||
+                lowerQuestion.contains("not what i meant") ||
+                lowerQuestion.contains("not what i was asking");
     }
 
     /**

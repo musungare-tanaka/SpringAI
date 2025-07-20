@@ -19,6 +19,9 @@ public class SupportTicketService {
     }
 
     public String sendTicket(String email, String subject, String content) {
+        System.out.println("******Data to send to rest endpoint *****");
+        System.out.println(email);
+        System.out.println(content);
         // Create request object
         SupportTicketRequest request = new SupportTicketRequest();
         request.setEmail(email);
