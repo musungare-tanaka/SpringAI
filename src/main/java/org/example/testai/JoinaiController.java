@@ -17,10 +17,6 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @RestController
-@CrossOrigin(
-        origins = "http://localhost:3000",
-        allowCredentials = "true"
-)
 public class JoinaiController {
 
     private final ChatModel chatModel;

@@ -14,9 +14,12 @@ public class WebConfig {
             @Override
             public void addCorsMappings(CorsRegistry registry) {
                 registry.addMapping("/**")
-                        .allowedOrigins("http://localhost:3000")
-                        .allowedOrigins("https://thetalisman.co.zw")
-                        .allowedOrigins("https://support.thetalisman.co.zw")
+                        .allowedOrigins(
+                            "http://localhost:3000", 
+                            "https://thetalisman.co.zw", 
+                            "https://support.thetalisman.co.zw",
+                            "https://joinai-support-assistant.vercel.app/"
+                        )
                         .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                         .allowedHeaders("*")
                         .allowCredentials(true);
