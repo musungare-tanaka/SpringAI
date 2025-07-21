@@ -47,6 +47,21 @@ public class JoinaiController {
             {documents}
             """;
 
+    private static final String SUBJECT_GENERATION_PROMPT = """
+            Generate a concise, professional email subject line for a support ticket based on the user's question.
+            The subject should be clear, specific, and under 60 characters.
+            
+            Examples:
+            - Question: "How do I reset my password?" → Subject: "Password Reset Request"
+            - Question: "I'm having trouble logging into my account" → Subject: "Login Issue - Account Access"
+            - Question: "What are the pricing plans available?" → Subject: "Pricing Information Request"
+            
+            USER QUESTION:
+            {question}
+            
+            Generate only the subject line, no additional text:
+            """;
+
     @Autowired
     public JoinaiController(ChatModel chatModel, VectorStore vectorStore, SupportTicketService supportTicketService) {
         this.chatModel = chatModel;
@@ -239,7 +254,47 @@ public class JoinaiController {
     }
 
     /**
-     * Process and store the support ticket
+     * Generate AI-powered subject line based on the question content
+     */
+    private String generateSubjectLine(String question) {
+        try {
+            PromptTemplate subjectTemplate = new PromptTemplate(SUBJECT_GENERATION_PROMPT);
+            Map<String, Object> subjectParameters = new HashMap<>();
+            subjectParameters.put("question", question);
+
+            String generatedSubject = chatModel
+                    .call(subjectTemplate.create(subjectParameters))
+                    .getResult()
+                    .getOutput()
+                    .getText()
+                    .trim();
+
+            // Clean up the generated subject (remove quotes, extra spaces, etc.)
+            generatedSubject = generatedSubject.replaceAll("^\"|\"$", "").trim();
+
+            // Ensure subject isn't too long (limit to 80 characters)
+            if (generatedSubject.length() > 80) {
+                generatedSubject = generatedSubject.substring(0, 77) + "...";
+            }
+
+            // If the AI returns something unusual, use a fallback
+            if (generatedSubject.isEmpty() || generatedSubject.length() < 5) {
+                generatedSubject = "Support Request - Joinai";
+            }
+
+            System.out.println("🎯 Generated subject line: " + generatedSubject);
+            return generatedSubject;
+
+        } catch (Exception e) {
+            System.err.println("Error generating subject line: " + e.getMessage());
+            e.printStackTrace();
+            // Fallback to default subject if AI generation fails
+            return "Support Request - Joinai";
+        }
+    }
+
+    /**
+     * Process and store the support ticket with AI-generated subject
      */
     private void processSupportTicket(String email, String question, Long timestamp) {
         System.out.println("🎫 CREATING SUPPORT TICKET:");
@@ -247,8 +302,13 @@ public class JoinaiController {
         System.out.println("   Question: " + question);
         System.out.println("   Timestamp: " + new java.util.Date(timestamp != null ? timestamp : System.currentTimeMillis()));
 
-        // TODO: Implementation of subject for title
-        supportTicketService.sendTicket(email, "Support Request - AI Assistant", question);
+        // Generate AI-powered subject line based on the question content
+        String aiGeneratedSubject = generateSubjectLine(question);
+
+        System.out.println("   Generated Subject: " + aiGeneratedSubject);
+
+        // Send ticket with AI-generated subject
+        supportTicketService.sendTicket(email, aiGeneratedSubject, question);
     }
 
     /**
