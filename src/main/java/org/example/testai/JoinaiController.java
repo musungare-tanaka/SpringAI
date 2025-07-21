@@ -70,7 +70,7 @@ public class JoinaiController {
     }
 
     /**
-     * Get client IP address for logging/debugging
+     * Getting client IP address for logging/debugging
      */
     private String getClientIpAddress(HttpServletRequest request) {
         String xForwardedFor = request.getHeader("X-Forwarded-For");
@@ -93,21 +93,6 @@ public class JoinaiController {
         String question = request.getQuestion();
         String email = request.getEmail();
 
-        System.out.println("=== NEW REQUEST ===");
-        System.out.println("Session ID: " + session.getId());
-        System.out.println("User IP: " + getClientIpAddress(httpRequest));
-        System.out.println("Question: " + question);
-        System.out.println("Email: " + email);
-        System.out.println("Session Creation Time: " + new java.util.Date(session.getCreationTime()));
-        System.out.println("Session Last Accessed: " + new java.util.Date(session.getLastAccessedTime()));
-        System.out.println("Session IsNew: " + session.isNew());
-
-        // Debug: Print all session attributes
-        System.out.println("Current session attributes:");
-        session.getAttributeNames().asIterator().forEachRemaining(attr ->
-                System.out.println("  " + attr + " = " + session.getAttribute(attr))
-        );
-
         Map<String, Object> response = new HashMap<>();
 
         try {
@@ -121,16 +106,13 @@ public class JoinaiController {
                     extractedEmail = question.trim();
                 }
 
-                System.out.println("Extracted email: " + extractedEmail);
 
                 // STEP 2: Retrieve the original question from session
                 String originalQuestion = (String) session.getAttribute(SESSION_PENDING_QUESTION);
                 Long timestamp = (Long) session.getAttribute(SESSION_PENDING_TIMESTAMP);
 
-                System.out.println("Original question from session: " + originalQuestion);
 
                 if (originalQuestion != null && !originalQuestion.isBlank()) {
-                    System.out.println("✅ SUCCESS: Found original question in session");
 
                     // STEP 3: Process the support ticket
                     processSupportTicket(extractedEmail, originalQuestion, timestamp);
@@ -148,11 +130,9 @@ public class JoinaiController {
                     response.put("sessionId", session.getId());
                     return response;
                 } else {
-                    System.out.println("⚠️ WARNING: No original question found in session");
 
                     // Fallback: Still create a support ticket with just the email
                     processSupportTicket(extractedEmail, "User provided email but no original question found", System.currentTimeMillis());
-
                     String responseText = "Thank you! We've received your email address (" + extractedEmail +
                             ") and our support team will contact you soon.";
 
@@ -200,11 +180,8 @@ public class JoinaiController {
 
             // STEP 6: Check if AI doesn't know the answer
             if (isUnknownResponse(aiResponse)) {
-                System.out.println("🔍 AI doesn't know the answer - preparing for email collection");
-
                 if (email != null && !email.isBlank()) {
                     // User provided email immediately
-                    System.out.println("Email provided with question - processing support ticket");
                     processSupportTicket(email, question, System.currentTimeMillis());
 
                     response.put("message", aiResponse + "\n\nWe've also forwarded your question to our support team at " + email);
@@ -213,10 +190,6 @@ public class JoinaiController {
                     // STEP 7: Store question in session and ask for email
                     session.setAttribute(SESSION_PENDING_QUESTION, question);
                     session.setAttribute(SESSION_PENDING_TIMESTAMP, System.currentTimeMillis());
-
-                    System.out.println("📝 Stored question in session: " + question);
-                    System.out.println("Session will expire in: " + session.getMaxInactiveInterval() + " seconds");
-
                     aiResponse += "\n\nPlease provide your email address so our support team can follow up with you directly.";
 
                     response.put("message", aiResponse);
@@ -232,7 +205,6 @@ public class JoinaiController {
             return response;
 
         } catch (Exception e) {
-            System.err.println("Error processing request: " + e.getMessage());
             e.printStackTrace();
 
             response.put("message", "An error occurred while processing your request. Please try again.");
@@ -282,7 +254,6 @@ public class JoinaiController {
                 generatedSubject = "Support Request - Joinai";
             }
 
-            System.out.println("🎯 Generated subject line: " + generatedSubject);
             return generatedSubject;
 
         } catch (Exception e) {
@@ -292,22 +263,13 @@ public class JoinaiController {
             return "Support Request - Joinai";
         }
     }
-
     /**
      * Process and store the support ticket with AI-generated subject
      */
     private void processSupportTicket(String email, String question, Long timestamp) {
-        System.out.println("🎫 CREATING SUPPORT TICKET:");
-        System.out.println("   Email: " + email);
-        System.out.println("   Question: " + question);
-        System.out.println("   Timestamp: " + new java.util.Date(timestamp != null ? timestamp : System.currentTimeMillis()));
-
         // Generate AI-powered subject line based on the question content
         String aiGeneratedSubject = generateSubjectLine(question);
 
-        System.out.println("   Generated Subject: " + aiGeneratedSubject);
-
-        // Send ticket with AI-generated subject
         supportTicketService.sendTicket(email, aiGeneratedSubject, question);
     }
 
