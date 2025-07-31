@@ -8,15 +8,18 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.ai.vectorstore.SearchRequest;
-
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.regex.Pattern;
 
 @RestController
+@Validated
 public class JoinaiController {
 
     private final ChatModel chatModel;
@@ -28,14 +31,33 @@ public class JoinaiController {
     private static final String SESSION_PENDING_TIMESTAMP = "pendingTimestamp";
     private static final String SESSION_CONVERSATION_HISTORY = "conversationHistory";
     private static final String SESSION_LAST_RESPONSE = "lastResponse";
+    private static final String SESSION_MESSAGE_COUNT = "messageCount";
 
+    // Constants for rate limiting and validation
+    private static final int MAX_MESSAGES_PER_SESSION = 50;
+    private static final int MAX_QUESTION_LENGTH = 1000;
+    private static final int MAX_CONVERSATION_HISTORY_LENGTH = 6000;
+
+    // Email validation pattern
+    private static final Pattern EMAIL_PATTERN = Pattern.compile(
+            "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
+    );
+
+    // Enhanced prompt with better formatting instructions
     private static final String PROMPT = """
-            Your task is to answer the questions about the Joinai. Use the information from the DOCUMENTS
+            Your task is to answer questions about JoinAI. Use the information from the DOCUMENTS
             section to provide accurate answers. If unsure or if the answer isn't found in the DOCUMENTS section,
-            simply state that you don't know the answer, I recommend you should contact support.
+            simply state that you don't know the answer and recommend contacting support.
 
             If the user indicates your previous answer was incorrect or they need more information,
             try to provide a better, more detailed response based on the available information.
+
+            FORMATTING REQUIREMENTS:
+            - Write in clear, well-structured paragraphs
+            - Separate different topics or features with double line breaks (\\n\\n)
+            - Each main point should be in its own paragraph
+            - Keep sentences concise and readable
+            - Use proper punctuation and grammar
 
             PREVIOUS CONVERSATION (if any):
             {conversationHistory}
@@ -70,32 +92,122 @@ public class JoinaiController {
     }
 
     /**
-     * Getting client IP address for logging/debugging
+     * Enhanced text formatting method for better readability
      */
-    private String getClientIpAddress(HttpServletRequest request) {
-        String xForwardedFor = request.getHeader("X-Forwarded-For");
-        if (xForwardedFor != null && !xForwardedFor.isEmpty()) {
-            return xForwardedFor.split(",")[0].trim();
+    private String formatResponse(String response) {
+        if (response == null || response.isBlank()) {
+            return response;
         }
 
-        String xRealIp = request.getHeader("X-Real-IP");
-        if (xRealIp != null && !xRealIp.isEmpty()) {
-            return xRealIp;
+        // Clean up the response
+        String cleaned = response.trim()
+                .replaceAll("\\s+", " ")
+                .replaceAll("\\s*\\.\\s*", ". ");
+
+        // Split into sentences and structure into paragraphs
+        String[] sentences = cleaned.split("(?<=\\.)\\s+");
+        StringBuilder formatted = new StringBuilder();
+
+        int sentenceCount = 0;
+        for (int i = 0; i < sentences.length; i++) {
+            String sentence = sentences[i].trim();
+            if (sentence.isEmpty()) continue;
+
+            formatted.append(sentence);
+            sentenceCount++;
+
+            // Add paragraph breaks at logical points
+            if (i < sentences.length - 1) {
+                String nextSentence = sentences[i + 1].toLowerCase().trim();
+
+                // Check for topic transitions that warrant paragraph breaks
+                if (shouldAddParagraphBreak(nextSentence, sentenceCount)) {
+                    formatted.append("\n\n");
+                    sentenceCount = 0; // Reset counter for new paragraph
+                } else {
+                    formatted.append(" ");
+                }
+            }
         }
 
-        return request.getRemoteAddr();
+        return formatted.toString().replaceAll("\\n{3,}", "\n\n");
+    }
+
+    /**
+     * Determine if a paragraph break should be added
+     */
+    private boolean shouldAddParagraphBreak(String nextSentence, int sentenceCount) {
+        // Topic transition indicators
+        String[] topicStarters = {
+                "the platform", "users can", "joinai", "it offers", "features include",
+                "the service", "available on", "currently", "plans to", "emphasizes"
+        };
+
+        for (String starter : topicStarters) {
+            if (nextSentence.startsWith(starter)) {
+                return true;
+            }
+        }
+
+        // Add paragraph break after every 2-3 sentences
+        return sentenceCount >= 2;
+    }
+
+    /**
+     * Validate and sanitize input
+     */
+    private String sanitizeInput(String input) {
+        if (input == null) return null;
+
+        return input.trim()
+                .replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll("\\s+", " ")
+                .substring(0, Math.min(input.length(), MAX_QUESTION_LENGTH));
+    }
+
+    /**
+     * Check rate limiting per session
+     */
+    private boolean isRateLimited(HttpSession session) {
+        Integer messageCount = (Integer) session.getAttribute(SESSION_MESSAGE_COUNT);
+        if (messageCount == null) {
+            messageCount = 0;
+        }
+
+        if (messageCount >= MAX_MESSAGES_PER_SESSION) {
+            return true;
+        }
+
+        session.setAttribute(SESSION_MESSAGE_COUNT, messageCount + 1);
+        return false;
+    }
+
+    /**
+     * Enhanced email validation
+     */
+    private boolean isValidEmail(String email) {
+        return email != null && EMAIL_PATTERN.matcher(email.trim()).matches();
     }
 
     @PostMapping("/simplify-question")
-    public Map<String, Object> simplify(@RequestBody QuestionRequest request,
-                                        HttpServletRequest httpRequest,
-                                        HttpSession session) {
-        String question = request.getQuestion();
-        String email = request.getEmail();
-
+    public ResponseEntity<Map<String, Object>> simplify( @RequestBody QuestionRequest request,
+                                                        HttpServletRequest httpRequest,
+                                                        HttpSession session) {
         Map<String, Object> response = new HashMap<>();
 
         try {
+            // Rate limiting check
+            if (isRateLimited(session)) {
+                response.put("message", "You have reached the maximum number of messages for this session. Please start a new session.");
+                response.put("type", "error");
+                response.put("sessionId", session.getId());
+                return ResponseEntity.badRequest().body(response);
+            }
+
+            // Sanitize inputs
+            String question = sanitizeInput(request.getQuestion());
+            String email = request.getEmail() != null ? request.getEmail().trim() : null;
+
             // STEP 1: Check if this looks like an email submission
             if (question != null && !question.isBlank() &&
                     isLikelyEmail(question) &&
@@ -106,14 +218,19 @@ public class JoinaiController {
                     extractedEmail = question.trim();
                 }
 
+                // Validate extracted email
+                if (!isValidEmail(extractedEmail)) {
+                    response.put("message", "Please provide a valid email address.");
+                    response.put("type", "error");
+                    response.put("sessionId", session.getId());
+                    return ResponseEntity.badRequest().body(response);
+                }
 
                 // STEP 2: Retrieve the original question from session
                 String originalQuestion = (String) session.getAttribute(SESSION_PENDING_QUESTION);
                 Long timestamp = (Long) session.getAttribute(SESSION_PENDING_TIMESTAMP);
 
-
                 if (originalQuestion != null && !originalQuestion.isBlank()) {
-
                     // STEP 3: Process the support ticket
                     processSupportTicket(extractedEmail, originalQuestion, timestamp);
 
@@ -128,9 +245,8 @@ public class JoinaiController {
                     response.put("message", responseText);
                     response.put("type", "success");
                     response.put("sessionId", session.getId());
-                    return response;
+                    return ResponseEntity.ok(response);
                 } else {
-
                     // Fallback: Still create a support ticket with just the email
                     processSupportTicket(extractedEmail, "User provided email but no original question found", System.currentTimeMillis());
                     String responseText = "Thank you! We've received your email address (" + extractedEmail +
@@ -140,13 +256,13 @@ public class JoinaiController {
                     response.put("type", "warning");
                     response.put("sessionId", session.getId());
                     response.put("warning", "Original question not found in session");
-                    return response;
+                    return ResponseEntity.ok(response);
                 }
             }
 
             // STEP 5: Handle regular questions
             if (question == null || question.isBlank()) {
-                question = "What is joinai";
+                question = "What is JoinAI?";
             }
 
             // Get conversation history from session
@@ -156,7 +272,7 @@ public class JoinaiController {
             // Check if this is a follow-up question indicating the previous answer was incorrect
             boolean isFollowUp = isFollowUpQuestion(question, lastResponse);
             if (isFollowUp) {
-                System.out.println("Detected follow-up question indicating previous answer was incorrect");
+                System.out.println("Detected follow-up question indicating previous answer needs improvement");
             }
 
             // Get AI response
@@ -173,6 +289,9 @@ public class JoinaiController {
                     .getOutput()
                     .getText();
 
+            // Format the AI response for better readability
+            aiResponse = formatResponse(aiResponse);
+
             // Update conversation history
             String updatedHistory = updateConversationHistory(conversationHistory, question, aiResponse);
             session.setAttribute(SESSION_CONVERSATION_HISTORY, updatedHistory);
@@ -180,7 +299,7 @@ public class JoinaiController {
 
             // STEP 6: Check if AI doesn't know the answer
             if (isUnknownResponse(aiResponse)) {
-                if (email != null && !email.isBlank()) {
+                if (email != null && !email.isBlank() && isValidEmail(email)) {
                     // User provided email immediately
                     processSupportTicket(email, question, System.currentTimeMillis());
 
@@ -202,15 +321,16 @@ public class JoinaiController {
             }
 
             response.put("sessionId", session.getId());
-            return response;
+            return ResponseEntity.ok(response);
 
         } catch (Exception e) {
             e.printStackTrace();
+            System.err.println("Error processing request: " + e.getMessage());
 
             response.put("message", "An error occurred while processing your request. Please try again.");
             response.put("type", "error");
             response.put("sessionId", session.getId());
-            return response;
+            return ResponseEntity.internalServerError().body(response);
         }
     }
 
@@ -222,7 +342,10 @@ public class JoinaiController {
         return lowerResponse.contains("don't know") ||
                 lowerResponse.contains("don't have") ||
                 lowerResponse.contains("contact support") ||
-                lowerResponse.contains("unsure");
+                lowerResponse.contains("unsure") ||
+                lowerResponse.contains("not sure") ||
+                lowerResponse.contains("unable to find") ||
+                lowerResponse.contains("no information");
     }
 
     /**
@@ -241,76 +364,73 @@ public class JoinaiController {
                     .getText()
                     .trim();
 
-            // Clean up the generated subject (remove quotes, extra spaces, etc.)
+            // Clean up the generated subject
             generatedSubject = generatedSubject.replaceAll("^\"|\"$", "").trim();
 
-            // Ensure subject isn't too long (limit to 80 characters)
+            // Ensure subject isn't too long
             if (generatedSubject.length() > 80) {
                 generatedSubject = generatedSubject.substring(0, 77) + "...";
             }
 
-            // If the AI returns something unusual, use a fallback
+            // Fallback for unusual responses
             if (generatedSubject.isEmpty() || generatedSubject.length() < 5) {
-                generatedSubject = "Support Request - Joinai";
+                generatedSubject = "Support Request - JoinAI";
             }
 
             return generatedSubject;
 
         } catch (Exception e) {
             System.err.println("Error generating subject line: " + e.getMessage());
-            e.printStackTrace();
-            // Fallback to default subject if AI generation fails
-            return "Support Request - Joinai";
+            return "Support Request - JoinAI";
         }
     }
+
     /**
      * Process and store the support ticket with AI-generated subject
      */
     private void processSupportTicket(String email, String question, Long timestamp) {
-        // Generate AI-powered subject line based on the question content
-        String aiGeneratedSubject = generateSubjectLine(question);
-
-        supportTicketService.sendTicket(email, aiGeneratedSubject, question);
+        try {
+            String aiGeneratedSubject = generateSubjectLine(question);
+            supportTicketService.sendTicket(email, aiGeneratedSubject, question);
+        } catch (Exception e) {
+            System.err.println("Error processing support ticket: " + e.getMessage());
+            e.printStackTrace();
+        }
     }
 
     /**
      * Check session status endpoint (for debugging)
      */
     @GetMapping("/session-status")
-    public Map<String, Object> getSessionStatus(HttpSession session) {
+    public ResponseEntity<Map<String, Object>> getSessionStatus(HttpSession session) {
         Map<String, Object> status = new HashMap<>();
         status.put("sessionId", session.getId());
         status.put("isNew", session.isNew());
         status.put("creationTime", new java.util.Date(session.getCreationTime()));
         status.put("lastAccessedTime", new java.util.Date(session.getLastAccessedTime()));
         status.put("maxInactiveInterval", session.getMaxInactiveInterval());
+        status.put("messageCount", session.getAttribute(SESSION_MESSAGE_COUNT));
         status.put("pendingQuestion", session.getAttribute(SESSION_PENDING_QUESTION));
         status.put("pendingTimestamp", session.getAttribute(SESSION_PENDING_TIMESTAMP));
 
-        // List all session attributes
-        Map<String, Object> attributes = new HashMap<>();
-        session.getAttributeNames().asIterator().forEachRemaining(attr ->
-                attributes.put(attr, session.getAttribute(attr))
-        );
-        status.put("attributes", attributes);
-
-        return status;
+        return ResponseEntity.ok(status);
     }
 
     /**
      * Clear session endpoint (for debugging)
      */
     @PostMapping("/clear-session")
-    public Map<String, Object> clearSession(HttpSession session) {
+    public ResponseEntity<Map<String, Object>> clearSession(HttpSession session) {
         session.removeAttribute(SESSION_PENDING_QUESTION);
         session.removeAttribute(SESSION_PENDING_TIMESTAMP);
         session.removeAttribute(SESSION_CONVERSATION_HISTORY);
         session.removeAttribute(SESSION_LAST_RESPONSE);
+        session.removeAttribute(SESSION_MESSAGE_COUNT);
 
         Map<String, Object> result = new HashMap<>();
         result.put("message", "Session cleared");
         result.put("sessionId", session.getId());
-        return result;
+        return ResponseEntity.ok(result);
     }
 
     /**
@@ -318,7 +438,7 @@ public class JoinaiController {
      */
     private boolean isLikelyEmail(String text) {
         String trimmedText = text.trim();
-        return trimmedText.matches(".*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}.*");
+        return EMAIL_PATTERN.matcher(trimmedText).find();
     }
 
     /**
@@ -329,14 +449,8 @@ public class JoinaiController {
             return null;
         }
 
-        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
-        java.util.regex.Matcher matcher = pattern.matcher(text.trim());
-
-        if (matcher.find()) {
-            return matcher.group();
-        }
-
-        return null;
+        java.util.regex.Matcher matcher = EMAIL_PATTERN.matcher(text.trim());
+        return matcher.find() ? matcher.group() : null;
     }
 
     /**
@@ -348,22 +462,21 @@ public class JoinaiController {
         }
 
         String lowerQuestion = question.toLowerCase();
-        return lowerQuestion.contains("wrong") ||
-                lowerQuestion.contains("incorrect") ||
-                lowerQuestion.contains("not right") ||
-                lowerQuestion.contains("that's not") ||
-                lowerQuestion.contains("that is not") ||
-                lowerQuestion.contains("that isn't") ||
-                lowerQuestion.contains("that's incorrect") ||
-                lowerQuestion.contains("not true") ||
-                lowerQuestion.contains("false") ||
-                lowerQuestion.contains("try again") ||
-                lowerQuestion.contains("not what i") ||
-                lowerQuestion.contains("not what i'm asking") ||
-                lowerQuestion.contains("not what i am asking") ||
-                lowerQuestion.contains("not what i asked") ||
-                lowerQuestion.contains("not what i meant") ||
-                lowerQuestion.contains("not what i was asking");
+        String[] indicators = {
+                "wrong", "incorrect", "not right", "that's not", "that is not", "that isn't",
+                "that's incorrect", "not true", "false", "try again", "not what i",
+                "not what i'm asking", "not what i am asking", "not what i asked",
+                "not what i meant", "not what i was asking", "can you clarify",
+                "that doesn't help", "still confused", "not clear"
+        };
+
+        for (String indicator : indicators) {
+            if (lowerQuestion.contains(indicator)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -383,14 +496,17 @@ public class JoinaiController {
 
         // Limit history length to prevent token overflow
         String result = history.toString();
-        if (result.length() > 4000) {
-            // If too long, keep only the most recent part
-            return result.substring(result.length() - 4000);
+        if (result.length() > MAX_CONVERSATION_HISTORY_LENGTH) {
+            // Keep only the most recent part
+            return result.substring(result.length() - MAX_CONVERSATION_HISTORY_LENGTH);
         }
 
         return result;
     }
 
+    /**
+     * Enhanced similarity search with better error handling
+     */
     private String findSimilarData(String question) {
         try {
             SearchRequest searchRequest = SearchRequest.builder()
@@ -400,9 +516,16 @@ public class JoinaiController {
 
             try {
                 List<Document> documents = vectorStore.similaritySearch(searchRequest);
+
+                if (documents.isEmpty()) {
+                    return "No relevant documents found for the query.";
+                }
+
                 return documents.stream()
                         .map(Document::getText)
-                        .collect(Collectors.joining("\n"));
+                        .filter(text -> text != null && !text.isBlank())
+                        .collect(Collectors.joining("\n\n"));
+
             } catch (Exception e) {
                 if (e.getMessage() != null &&
                         (e.getMessage().contains("type \"vector\" does not exist") ||
@@ -412,12 +535,12 @@ public class JoinaiController {
                             "Please contact the administrator to enable the pgvector extension.";
                 } else {
                     e.printStackTrace();
-                    return "An error occurred during similarity search: " + e.getMessage();
+                    return "An error occurred during similarity search. Using fallback information.";
                 }
             }
         } catch (Exception e) {
             e.printStackTrace();
-            return "No relevant documents found.";
+            return "No relevant documents found due to search error.";
         }
     }
 }
