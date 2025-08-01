@@ -58,6 +58,7 @@ public class JoinaiController {
             - Each main point should be in its own paragraph
             - Keep sentences concise and readable
             - Use proper punctuation and grammar
+            - You can bold on  point headings to allows easy navigation and readability
 
             PREVIOUS CONVERSATION (if any):
             {conversationHistory}
