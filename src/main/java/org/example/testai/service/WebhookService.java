@@ -26,7 +26,7 @@ public class WebhookService {
         try {
             RestTemplate restTemplate = new RestTemplate();
 
-            String url = whatsapp_microservice_url + "reply";
+            String url = whatsapp_microservice_url + "whatsapp/reply";
             restTemplate.postForObject(url, response, String.class);
 
 
