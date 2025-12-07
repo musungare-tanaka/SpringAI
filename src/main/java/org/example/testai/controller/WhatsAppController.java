@@ -24,6 +24,7 @@ public class WhatsAppController {
 
         // Get or create session
         HttpSession session = httpRequest.getSession(true);
+        System.out.println("Test from another microservice" +  request.getPhoneNumber());
 
         // Store phone number in session for context
         session.setAttribute("whatsappPhoneNumber", request.getPhoneNumber());

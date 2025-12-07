@@ -30,6 +30,9 @@ public class WhatsAppAdapterService {
     @Autowired
     private VectorSearchService vectorSearchService;
 
+    @Autowired
+    private WebhookService webhookService;
+
     public WhatsAppResponseDTO processWhatsAppMessage(WhatsAppRequestDTO whatsappRequest, HttpSession session) {
         try {
             System.out.println("Processing WhatsApp message from: " + whatsappRequest.getPhoneNumber());
@@ -84,6 +87,7 @@ public class WhatsAppAdapterService {
             response.setRecipientPhone(whatsappRequest.getPhoneNumber());
             response.setResponseText(aiResponse);
             response.setSuccess(true);
+            webhookService.forwardIncomingMessage(whatsappRequest.getPhoneNumber(), aiResponse);
 
             return response;
 
