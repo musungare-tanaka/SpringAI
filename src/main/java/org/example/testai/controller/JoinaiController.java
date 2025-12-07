@@ -119,7 +119,7 @@ public class JoinaiController {
 
             // STEP 5: Handle regular questions
             if (question == null || question.isBlank()) {
-                question = "What is JoinAI?";
+                question = "Hello";
             }
 
             // Get conversation history from session

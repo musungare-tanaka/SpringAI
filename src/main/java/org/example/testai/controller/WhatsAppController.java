@@ -6,10 +6,9 @@ import org.example.testai.service.WhatsAppAdapterService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
-
-import java.util.HashMap;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/whatsapp")
@@ -18,34 +17,20 @@ public class WhatsAppController {
     @Autowired
     private WhatsAppAdapterService whatsAppAdapterService;
 
-    /**
-     * Endpoint that receives WhatsApp messages from your integration service
-     */
-    @PostMapping("/process-message")
+    @PostMapping("/message")
     public ResponseEntity<WhatsAppResponseDTO> processMessage(
-            @Valid @RequestBody WhatsAppRequestDTO request) {
+            @Valid @RequestBody WhatsAppRequestDTO request,
+            HttpServletRequest httpRequest) {
 
-        System.out.println("📱 Received WhatsApp message from: " + request.getPhoneNumber());
-        System.out.println("💬 Message: " + request.getMessage());
+        // Get or create session
+        HttpSession session = httpRequest.getSession(true);
 
-        // Process through adapter
-        WhatsAppResponseDTO response = whatsAppAdapterService.processWhatsAppMessage(request);
+        // Store phone number in session for context
+        session.setAttribute("whatsappPhoneNumber", request.getPhoneNumber());
 
-        System.out.println("✅ Response ready for: " + request.getPhoneNumber());
-        System.out.println("📤 Success: " + response.isSuccess());
+        // Process message
+        WhatsAppResponseDTO response = whatsAppAdapterService.processWhatsAppMessage(request, session);
 
         return ResponseEntity.ok(response);
-    }
-
-    /**
-     * Simple health check
-     */
-    @GetMapping("/health")
-    public ResponseEntity<Map<String, String>> health() {
-        Map<String, String> health = new HashMap<>();
-        health.put("status", "UP");
-        health.put("service", "chatbot-whatsapp");
-        health.put("timestamp", java.time.LocalDateTime.now().toString());
-        return ResponseEntity.ok(health);
     }
 }
