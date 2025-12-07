@@ -1,4 +1,4 @@
-package org.example.testai;
+package org.example.testai.dto;
 
 import lombok.Data;
 

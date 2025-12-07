@@ -1,6 +1,6 @@
 package org.example.testai.controller;
 
-import org.example.testai.QuestionRequest;
+import org.example.testai.dto.QuestionRequest;
 import org.example.testai.constants.Constants;
 import org.example.testai.service.*;
 import org.example.testai.util.EmailValidator;

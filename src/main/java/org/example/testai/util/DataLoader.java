@@ -1,4 +1,4 @@
-package org.example.testai;
+package org.example.testai.util;
 
 import jakarta.annotation.PostConstruct;
 import org.springframework.ai.reader.pdf.PagePdfDocumentReader;
