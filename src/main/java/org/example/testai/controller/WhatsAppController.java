@@ -21,17 +21,13 @@ public class WhatsAppController {
     public ResponseEntity<WhatsAppResponseDTO> processMessage(
             @Valid @RequestBody WhatsAppRequestDTO request,
             HttpServletRequest httpRequest) {
-
         // Get or create session
         HttpSession session = httpRequest.getSession(true);
         System.out.println("Test from another microservice" +  request.getPhoneNumber());
-
         // Store phone number in session for context
         session.setAttribute("whatsappPhoneNumber", request.getPhoneNumber());
-
         // Process message
         WhatsAppResponseDTO response = whatsAppAdapterService.processWhatsAppMessage(request, session);
-
         return ResponseEntity.ok(response);
     }
 }

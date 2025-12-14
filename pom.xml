@@ -9,10 +9,10 @@
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>org.example</groupId>
-    <artifactId>TestAI</artifactId>
+    <artifactId>Joinai-Backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>TestAI</name>
-    <description>TestAI</description>
+    <name>Joinai-Backend</name>
+    <description>Joinai-Backend</description>
     <url/>
     <licenses>
         <license/>

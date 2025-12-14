@@ -1,5 +1,5 @@
-# Use a minimal base image with OpenJDK 17
-FROM openjdk:17-jdk-slim
+# Use a minimal base image with OpenJDK 17 (Temurin is now the official source)
+FROM eclipse-temurin:17-jdk-jammy
 
 LABEL author="Tanaka Musungare"
 
