@@ -87,7 +87,7 @@ public class WhatsAppAdapterService {
             response.setRecipientPhone(whatsappRequest.getPhoneNumber());
             response.setResponseText(aiResponse);
             response.setSuccess(true);
-            webhookService.forwardIncomingMessage(whatsappRequest.getPhoneNumber(), aiResponse);
+            webhookService.sendToWhatsappMicroservice(whatsappRequest.getPhoneNumber(), aiResponse);
 
             return response;
 

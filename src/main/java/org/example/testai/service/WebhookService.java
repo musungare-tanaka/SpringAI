@@ -14,12 +14,16 @@ public class WebhookService {
     @Value("${whatsapp.services.backend.url}")
     private String whatsapp_microservice_url;
 
-    // to send WhatsApp message to the chatbot microservice
-    public void forwardIncomingMessage(String from, String message) {
+    // to send WhatsApp message to the whatsapp microservice
+    public void sendToWhatsappMicroservice(String from, String message) {
 
         System.out.println("Chat bot reply ........");
+        System.out.println("Message for whatsapp microservice: " +  message);
+
+
         WhatsAppResponseDTO response = new WhatsAppResponseDTO();
         response.setMessage(message);
+        response.setResponseText(message);  // If your receiver expects this field
         response.setTimestamp(String.valueOf(LocalDateTime.now()));
         response.setRecipientPhone(from);
         try {
