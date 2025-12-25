@@ -7,7 +7,7 @@ LABEL author="Tanaka Musungare"
 WORKDIR /app
 
 # Copy the built jar file to the container
-COPY target/TestAI-0.0.1-SNAPSHOT.jar app.jar
+COPY target/Joinai-Backend-0.0.1-SNAPSHOT.jar app.jar
 
 # Expose the port your Spring Boot app runs on
 EXPOSE 8082

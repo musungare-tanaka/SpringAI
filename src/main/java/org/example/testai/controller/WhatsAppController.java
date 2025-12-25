@@ -10,6 +10,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 
+import java.util.Objects;
+
 @RestController
 @RequestMapping("/api/whatsapp")
 public class WhatsAppController {
@@ -27,6 +29,14 @@ public class WhatsAppController {
         // Store phone number in session for context
         session.setAttribute("whatsappPhoneNumber", request.getPhoneNumber());
         // Process message
+
+        if (Objects.equals(request.getMessage(), "[VOICE_NOTE]"))
+        {
+            System.out.println("***An audio is received ****");
+            System.out.println(request.getMediaUrl());
+            System.out.println(request.getMediaType());
+
+        }
         WhatsAppResponseDTO response = whatsAppAdapterService.processWhatsAppMessage(request, session);
         return ResponseEntity.ok(response);
     }

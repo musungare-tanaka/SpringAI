@@ -14,7 +14,7 @@ public class WebhookService {
     @Value("${whatsapp.services.backend.url}")
     private String whatsapp_microservice_url;
 
-    // to send WhatsApp message to the whatsapp microservice
+    // to send WhatsApp message to the WhatsApp microservice
     public void sendToWhatsappMicroservice(String from, String message) {
 
         System.out.println("Chat bot reply ........");
@@ -34,7 +34,8 @@ public class WebhookService {
             restTemplate.postForObject(url, response, String.class);
 
         } catch (Exception e) {
-            log.error("e: ", e);
+           // log.error("e: ", e);
+
 
         }
     }
