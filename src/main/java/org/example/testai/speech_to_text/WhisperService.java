@@ -1,5 +1,7 @@
 package org.example.testai.speech_to_text;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.tomcat.util.http.fileupload.ByteArrayOutputStream;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -19,21 +21,26 @@ public class WhisperService {
             "https://api.openai.com/v1/audio/transcriptions";
 
     private final HttpClient client = HttpClient.newHttpClient();
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
+    /**
+     * Sends audio bytes (OGG / Opus) to OpenAI Whisper
+     * and returns clean transcribed text.
+     */
     public String transcribe(byte[] audioBytes) throws Exception {
 
         String boundary = "----WhisperBoundary";
 
         ByteArrayOutputStream body = new ByteArrayOutputStream();
 
-        // model field
+        // --- model field ---
         body.write(("--" + boundary + "\r\n").getBytes());
         body.write(
                 ("Content-Disposition: form-data; name=\"model\"\r\n\r\n" +
                         "whisper-1\r\n").getBytes()
         );
 
-        // file field
+        // --- audio file field ---
         body.write(("--" + boundary + "\r\n").getBytes());
         body.write(
                 ("Content-Disposition: form-data; name=\"file\"; filename=\"audio.ogg\"\r\n" +
@@ -54,6 +61,9 @@ public class WhisperService {
         HttpResponse<String> response =
                 client.send(request, HttpResponse.BodyHandlers.ofString());
 
-        return response.body();
+        // --- Parse JSON and extract transcription ---
+        JsonNode json = objectMapper.readTree(response.body());
+
+        return json.get("text").asText();
     }
 }
