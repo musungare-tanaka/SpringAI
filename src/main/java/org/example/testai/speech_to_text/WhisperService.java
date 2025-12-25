@@ -2,9 +2,7 @@ package org.example.testai.speech_to_text;
 
 import org.apache.tomcat.util.http.fileupload.ByteArrayOutputStream;
 import org.springframework.beans.factory.annotation.Value;
-
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -14,35 +12,36 @@ import java.net.http.HttpResponse;
 @Service
 public class WhisperService {
 
-    @Value("${spring.ai.openai.api-key}")    private String apiKey;
+    @Value("${spring.ai.openai.api-key}")
+    private String apiKey;
+
     private static final String WHISPER_URL =
             "https://api.openai.com/v1/audio/transcriptions";
 
-    public String transcribe(MultipartFile audioFile) throws Exception {
+    private final HttpClient client = HttpClient.newHttpClient();
 
-        HttpClient client = HttpClient.newHttpClient();
+    public String transcribe(byte[] audioBytes) throws Exception {
 
         String boundary = "----WhisperBoundary";
 
-        byte[] fileBytes = audioFile.getBytes();
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
 
-        var body = new ByteArrayOutputStream();
-
+        // model field
         body.write(("--" + boundary + "\r\n").getBytes());
         body.write(
-            ("Content-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-1\r\n")
-            .getBytes()
+                ("Content-Disposition: form-data; name=\"model\"\r\n\r\n" +
+                        "whisper-1\r\n").getBytes()
         );
 
+        // file field
         body.write(("--" + boundary + "\r\n").getBytes());
         body.write(
-            ("Content-Disposition: form-data; name=\"file\"; filename=\"" +
-             audioFile.getOriginalFilename() + "\"\r\n" +
-             "Content-Type: application/octet-stream\r\n\r\n")
-            .getBytes()
+                ("Content-Disposition: form-data; name=\"file\"; filename=\"audio.ogg\"\r\n" +
+                        "Content-Type: audio/ogg\r\n\r\n").getBytes()
         );
 
-        body.write(fileBytes);
+        body.write(audioBytes);
+
         body.write(("\r\n--" + boundary + "--").getBytes());
 
         HttpRequest request = HttpRequest.newBuilder()

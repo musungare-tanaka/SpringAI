@@ -3,6 +3,7 @@ package org.example.testai.controller;
 import org.example.testai.dto.WhatsAppRequestDTO;
 import org.example.testai.dto.WhatsAppResponseDTO;
 import org.example.testai.service.WhatsAppAdapterService;
+import org.example.testai.speech_to_text.WhatsAppMediaService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -19,10 +20,13 @@ public class WhatsAppController {
     @Autowired
     private WhatsAppAdapterService whatsAppAdapterService;
 
+    @Autowired
+    private WhatsAppMediaService whatsAppMediaService;
+
     @PostMapping("/message")
     public ResponseEntity<WhatsAppResponseDTO> processMessage(
             @Valid @RequestBody WhatsAppRequestDTO request,
-            HttpServletRequest httpRequest) {
+            HttpServletRequest httpRequest) throws Exception {
         // Get or create session
         HttpSession session = httpRequest.getSession(true);
         System.out.println("Test from another microservice" +  request.getPhoneNumber());
@@ -32,9 +36,11 @@ public class WhatsAppController {
 
         if (Objects.equals(request.getMessage(), "[VOICE_NOTE]"))
         {
+            whatsAppMediaService.downloadFromMediaUrl(request);
             System.out.println("***An audio is received ****");
             System.out.println(request.getMediaUrl());
             System.out.println(request.getMediaType());
+
 
         }
         WhatsAppResponseDTO response = whatsAppAdapterService.processWhatsAppMessage(request, session);
