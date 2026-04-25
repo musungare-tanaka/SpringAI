@@ -1,25 +1,31 @@
 package org.example.testai.util;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
+import org.springframework.ai.document.Document;
 import org.springframework.ai.reader.pdf.PagePdfDocumentReader;
 import org.springframework.ai.reader.pdf.config.PdfDocumentReaderConfig;
-import org.springframework.ai.transformer.splitter.TokenTextSplitter;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+
 @Component
 public class DataLoader {
     private final VectorStore vectorStore;
     private final JdbcClient jdbcClient;
+    private final ObjectMapper objectMapper;
     @Value("classpath:/support.pdf")
     private Resource resource;
 
-    public DataLoader(VectorStore vectorStore, JdbcClient jdbcClient) {
+    public DataLoader(VectorStore vectorStore, JdbcClient jdbcClient, ObjectMapper objectMapper) {
         this.vectorStore = vectorStore;
         this.jdbcClient = jdbcClient;
+        this.objectMapper = objectMapper;
     }
 
     @PostConstruct
@@ -58,14 +64,52 @@ public class DataLoader {
                         PdfDocumentReaderConfig.builder().withPagesPerDocument(1).build();
 
                 PagePdfDocumentReader reader = new PagePdfDocumentReader(resource, config);
+                List<Document> documents = reader.get();
 
-                var textSplitter = new TokenTextSplitter();
-                vectorStore.accept(reader.get());
-                System.out.println("Read complete.");
+                try {
+                    vectorStore.accept(documents);
+                    System.out.println("Vector embeddings loaded from support.pdf");
+                } catch (Exception embeddingException) {
+                    System.out.println("Embedding load failed, storing text-only fallback content: "
+                            + embeddingException.getMessage());
+                    storeDocumentsForKeywordFallback(documents);
+                }
             }
         } catch (Exception e) {
             System.err.println("Error initializing vector store: " + e.getMessage());
             e.printStackTrace();
+        }
+    }
+
+    private void storeDocumentsForKeywordFallback(List<Document> documents) {
+        if (documents == null || documents.isEmpty()) {
+            return;
+        }
+
+        for (Document document : documents) {
+            String text = document.getText();
+            if (text == null || text.isBlank()) {
+                continue;
+            }
+
+            String metadata = toJson(document.getMetadata());
+            jdbcClient.sql("INSERT INTO vector_store (content, metadata, embedding) " +
+                            "VALUES (:content, CAST(:metadata AS jsonb), NULL)")
+                    .param("content", text)
+                    .param("metadata", metadata)
+                    .update();
+        }
+        System.out.println("Stored " + documents.size() + " text-only fallback records from support.pdf");
+    }
+
+    private String toJson(Object metadata) {
+        if (metadata == null) {
+            return "{}";
+        }
+        try {
+            return objectMapper.writeValueAsString(metadata);
+        } catch (JsonProcessingException e) {
+            return "{}";
         }
     }
 

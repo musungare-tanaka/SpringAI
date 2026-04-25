@@ -8,11 +8,21 @@ public class Constants {
     public static final String SESSION_CONVERSATION_HISTORY = "conversationHistory";
     public static final String SESSION_LAST_RESPONSE = "lastResponse";
     public static final String SESSION_MESSAGE_COUNT = "messageCount";
+    public static final String SESSION_EXPECTING_TICKET_IDENTIFIER = "expectingTicketIdentifier";
+    public static final String SESSION_ACTIVE_TICKET_ID = "activeTicketId";
+    public static final String SESSION_ACTIVE_TICKET_EMAIL = "activeTicketEmail";
+    public static final String SESSION_ACTIVE_TICKET_STATUS = "activeTicketStatus";
+    public static final String SESSION_ACTIVE_TICKET_CONTEXT = "activeTicketContext";
     
     // Rate limiting and validation
     public static final int MAX_MESSAGES_PER_SESSION = 50;
     public static final int MAX_QUESTION_LENGTH = 1000;
     public static final int MAX_CONVERSATION_HISTORY_LENGTH = 6000;
+
+    // RAG fallback messages
+    public static final String NO_KNOWLEDGE_MATCH_RESPONSE =
+            "I don't have specific information about that in our support knowledge base. " +
+            "For detailed help, please contact support@joinai.co.zw";
     
     // Prompts
     public static final String PROMPT = """
@@ -29,6 +39,10 @@ public class Constants {
     2. For greetings: Acknowledge and invite questions
     3. For JoinAI questions: Answer concisely (under 150 words)
     4. For non-JoinAI questions: Politely redirect to JoinAI topics
+    5. If active ticket context is provided, continue seamlessly and do NOT ask the user to repeat known details
+    6. Use ticket context and prior messages as authoritative memory before asking follow-up questions
+    7. Never ask the user for a ticket number or email address
+    8. Never mention ticket lookup attempts unless active ticket context is provided
     
     EXAMPLE RESPONSES:
     - User: "hello" → "Hello! How can I help you with JoinAI today?"
@@ -40,7 +54,10 @@ public class Constants {
     
     PREVIOUS CONVERSATION (if any):
     {conversationHistory}
-    
+
+    ACTIVE TICKET CONTEXT (if any):
+    {ticketContext}
+
     USER'S INPUT:
     {input}
     
@@ -92,8 +109,8 @@ public class Constants {
 
     // WhatsApp message templates (if using templates)
     public static final String WHATSAPP_EMAIL_REQUEST_TEMPLATE =
-            "We need your email address to create a support ticket for your question: \"{question}\"\n\n" +
-                    "Please reply with your email address.";
+            "I've escalated your question with full conversation context: \"{question}\"\n\n" +
+                    "You can continue chatting here while the team works on it.";
 
     public static final String WHATSAPP_SUPPORT_TICKET_CONFIRMATION =
             "✅ Support ticket created!\n\n" +

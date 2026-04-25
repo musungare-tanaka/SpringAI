@@ -31,7 +31,65 @@ public class SessionManagerService {
         session.removeAttribute(Constants.SESSION_PENDING_QUESTION);
         session.removeAttribute(Constants.SESSION_PENDING_TIMESTAMP);
     }
-    
+
+    public void setExpectingTicketIdentifier(HttpSession session, boolean expecting) {
+        session.setAttribute(Constants.SESSION_EXPECTING_TICKET_IDENTIFIER, expecting);
+    }
+
+    public boolean isExpectingTicketIdentifier(HttpSession session) {
+        Object value = session.getAttribute(Constants.SESSION_EXPECTING_TICKET_IDENTIFIER);
+        return value instanceof Boolean && (Boolean) value;
+    }
+
+    public void setActiveTicketContext(
+            HttpSession session,
+            Long ticketId,
+            String email,
+            String status,
+            String contextSummary
+    ) {
+        session.setAttribute(Constants.SESSION_ACTIVE_TICKET_ID, ticketId);
+        session.setAttribute(Constants.SESSION_ACTIVE_TICKET_EMAIL, email);
+        session.setAttribute(Constants.SESSION_ACTIVE_TICKET_STATUS, status);
+        session.setAttribute(Constants.SESSION_ACTIVE_TICKET_CONTEXT, contextSummary);
+    }
+
+    public void clearActiveTicketContext(HttpSession session) {
+        session.removeAttribute(Constants.SESSION_ACTIVE_TICKET_ID);
+        session.removeAttribute(Constants.SESSION_ACTIVE_TICKET_EMAIL);
+        session.removeAttribute(Constants.SESSION_ACTIVE_TICKET_STATUS);
+        session.removeAttribute(Constants.SESSION_ACTIVE_TICKET_CONTEXT);
+        session.removeAttribute(Constants.SESSION_EXPECTING_TICKET_IDENTIFIER);
+    }
+
+    public Long getActiveTicketId(HttpSession session) {
+        Object value = session.getAttribute(Constants.SESSION_ACTIVE_TICKET_ID);
+        if (value instanceof Long) {
+            return (Long) value;
+        }
+        if (value instanceof Integer) {
+            return ((Integer) value).longValue();
+        }
+        if (value instanceof String stringValue) {
+            try {
+                return Long.parseLong(stringValue);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    public String getActiveTicketEmail(HttpSession session) {
+        Object value = session.getAttribute(Constants.SESSION_ACTIVE_TICKET_EMAIL);
+        return value == null ? null : value.toString();
+    }
+
+    public String getActiveTicketContext(HttpSession session) {
+        Object value = session.getAttribute(Constants.SESSION_ACTIVE_TICKET_CONTEXT);
+        return value == null ? null : value.toString();
+    }
+
     public void updateConversationHistory(HttpSession session, String question, String response) {
         String existingHistory = (String) session.getAttribute(Constants.SESSION_CONVERSATION_HISTORY);
         String updatedHistory = updateConversationHistory(existingHistory, question, response);

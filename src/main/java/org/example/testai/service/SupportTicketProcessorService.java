@@ -18,9 +18,35 @@ public class SupportTicketProcessorService {
     private SupportTicketService supportTicketService;
     
     public void processSupportTicket(String email, String question, Long timestamp) {
+        processSupportTicket(email, question, timestamp, "web", null);
+    }
+
+    public void processSupportTicket(
+            String email,
+            String question,
+            Long timestamp,
+            String channel,
+            String botResponseContext
+    ) {
         try {
             String aiGeneratedSubject = generateSubjectLine(question);
-            supportTicketService.sendTicket(email, aiGeneratedSubject, question);
+            supportTicketService.sendTicket(email, aiGeneratedSubject, question, channel);
+            supportTicketService.appendConversationEvent(
+                    null,
+                    email,
+                    "USER",
+                    channel,
+                    question
+            );
+            if (botResponseContext != null && !botResponseContext.isBlank()) {
+                supportTicketService.appendConversationEvent(
+                        null,
+                        email,
+                        "BOT",
+                        channel,
+                        botResponseContext
+                );
+            }
         } catch (Exception e) {
             System.err.println("Error processing support ticket: " + e.getMessage());
             e.printStackTrace();

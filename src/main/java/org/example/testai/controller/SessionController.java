@@ -26,6 +26,10 @@ public class SessionController {
         status.put("messageCount", session.getAttribute(Constants.SESSION_MESSAGE_COUNT));
         status.put("pendingQuestion", session.getAttribute(Constants.SESSION_PENDING_QUESTION));
         status.put("pendingTimestamp", session.getAttribute(Constants.SESSION_PENDING_TIMESTAMP));
+        status.put("activeTicketId", session.getAttribute(Constants.SESSION_ACTIVE_TICKET_ID));
+        status.put("activeTicketEmail", session.getAttribute(Constants.SESSION_ACTIVE_TICKET_EMAIL));
+        status.put("activeTicketStatus", session.getAttribute(Constants.SESSION_ACTIVE_TICKET_STATUS));
+        status.put("expectingTicketIdentifier", session.getAttribute(Constants.SESSION_EXPECTING_TICKET_IDENTIFIER));
 
         return ResponseEntity.ok(status);
     }
@@ -40,6 +44,11 @@ public class SessionController {
         session.removeAttribute(Constants.SESSION_CONVERSATION_HISTORY);
         session.removeAttribute(Constants.SESSION_LAST_RESPONSE);
         session.removeAttribute(Constants.SESSION_MESSAGE_COUNT);
+        session.removeAttribute(Constants.SESSION_ACTIVE_TICKET_ID);
+        session.removeAttribute(Constants.SESSION_ACTIVE_TICKET_EMAIL);
+        session.removeAttribute(Constants.SESSION_ACTIVE_TICKET_STATUS);
+        session.removeAttribute(Constants.SESSION_ACTIVE_TICKET_CONTEXT);
+        session.removeAttribute(Constants.SESSION_EXPECTING_TICKET_IDENTIFIER);
 
         Map<String, Object> result = new HashMap<>();
         result.put("message", "Session cleared");

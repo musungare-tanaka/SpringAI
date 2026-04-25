@@ -1,6 +1,7 @@
 package org.example.testai.controller;
 
 import org.example.testai.dto.QuestionRequest;
+import org.example.testai.dto.TicketContextDTO;
 import org.example.testai.constants.Constants;
 import org.example.testai.service.*;
 import org.example.testai.util.EmailValidator;
@@ -15,6 +16,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @Validated
@@ -44,6 +46,12 @@ public class JoinaiController {
     @Autowired
     private SupportTicketProcessorService ticketProcessorService;
 
+    @Autowired
+    private TicketContextService ticketContextService;
+
+    @Autowired
+    private TicketDetectionService ticketDetectionService;
+
     @PostMapping("/simplify-question")
     public ResponseEntity<Map<String, Object>> simplify(@RequestBody QuestionRequest request,
                                                         HttpServletRequest httpRequest,
@@ -61,124 +69,162 @@ public class JoinaiController {
 
             // Sanitize inputs
             String question = formatterService.sanitizeInput(request.getQuestion());
+            question = question == null || question.isBlank() ? "Hello" : question.trim();
             String email = request.getEmail() != null ? request.getEmail().trim() : null;
 
-            // STEP 1: Check if this looks like an email submission
-            if (question != null && !question.isBlank() &&
-                    EmailValidator.isLikelyEmail(question) &&
-                    (email == null || email.isBlank())) {
-
-                String extractedEmail = EmailValidator.extractEmail(question);
-                if (extractedEmail == null) {
-                    extractedEmail = question.trim();
-                }
-
-                // Validate extracted email
-                if (!EmailValidator.isValidEmail(extractedEmail)) {
-                    response.put("message", "Please provide a valid email address.");
-                    response.put("type", "error");
-                    response.put("sessionId", session.getId());
-                    return ResponseEntity.badRequest().body(response);
-                }
-
-                // STEP 2: Retrieve the original question from session
-                String originalQuestion = (String) session.getAttribute(Constants.SESSION_PENDING_QUESTION);
-                Long timestamp = (Long) session.getAttribute(Constants.SESSION_PENDING_TIMESTAMP);
-
-                if (originalQuestion != null && !originalQuestion.isBlank()) {
-                    // STEP 3: Process the support ticket
-                    ticketProcessorService.processSupportTicket(extractedEmail, originalQuestion, timestamp);
-
-                    // STEP 4: Clean up session
-                    sessionManager.clearPendingQuestion(session);
-
-                    String responseText = "Thank you! We've received your email address (" + extractedEmail +
-                            ") and our support team will contact you soon regarding your question: \"" +
-                            originalQuestion + "\"";
-
-                    response.put("message", responseText);
-                    response.put("type", "success");
-                    response.put("sessionId", session.getId());
-                    return ResponseEntity.ok(response);
+            // If we already asked for an email to open a ticket, process it first.
+            String pendingQuestion = (String) session.getAttribute(Constants.SESSION_PENDING_QUESTION);
+            if (pendingQuestion != null && !pendingQuestion.isBlank()) {
+                String resolvedEmail = null;
+                if (email != null && !email.isBlank() && EmailValidator.isValidEmail(email)) {
+                    resolvedEmail = email;
                 } else {
-                    // Fallback: Still create a support ticket with just the email
-                    ticketProcessorService.processSupportTicket(extractedEmail,
-                            "User provided email but no original question found",
-                            System.currentTimeMillis());
+                    String extractedEmail = EmailValidator.extractEmail(question);
+                    if (extractedEmail != null && EmailValidator.isValidEmail(extractedEmail)) {
+                        resolvedEmail = extractedEmail;
+                    }
+                }
 
-                    String responseText = "Thank you! We've received your email address (" + extractedEmail +
-                            ") and our support team will contact you soon.";
+                if (resolvedEmail != null) {
+                    Long pendingTimestamp = (Long) session.getAttribute(Constants.SESSION_PENDING_TIMESTAMP);
+                    ticketProcessorService.processSupportTicket(
+                            resolvedEmail,
+                            pendingQuestion,
+                            pendingTimestamp != null ? pendingTimestamp : System.currentTimeMillis(),
+                            Constants.CHANNEL_WEB,
+                            "Ticket opened after unknown-answer email follow-up in web chat."
+                    );
+                    sessionManager.clearPendingQuestion(session);
+                    ticketContextService.resolveFromIdentifiers(session, resolvedEmail, resolvedEmail);
+
+                    String responseText = "Thank you. I’ve opened a support ticket for " + resolvedEmail
+                            + " and our agents will follow up.";
+                    sessionManager.updateConversationHistory(session, question, responseText);
 
                     response.put("message", responseText);
-                    response.put("type", "warning");
+                    response.put("type", "support_ticket_created");
                     response.put("sessionId", session.getId());
-                    response.put("warning", "Original question not found in session");
+                    response.put("activeTicketId", sessionManager.getActiveTicketId(session));
+                    return ResponseEntity.ok(response);
+                }
+
+                response.put("message", "Please provide a valid email address so I can open your support ticket.");
+                response.put("type", "email_required");
+                response.put("pendingQuestion", pendingQuestion);
+                response.put("sessionId", session.getId());
+                return ResponseEntity.ok(response);
+            }
+
+            boolean containsIdentifier = analyzerService.extractTicketId(question).isPresent()
+                    || EmailValidator.extractEmail(question) != null
+                    || (email != null && !email.isBlank() && EmailValidator.isValidEmail(email));
+
+            Optional<TicketContextDTO> newlyDetectedTicket =
+                    ticketDetectionService.detectAndBindContextSilently(session, question, email);
+
+            // Greeting path: normal warm greeting with no ticket prompts
+            if (analyzerService.isGreetingMessage(question) && !containsIdentifier) {
+                String greetingResponse = "Hello! How can I help you today?";
+                sessionManager.updateConversationHistory(session, question, greetingResponse);
+
+                response.put("message", greetingResponse);
+                response.put("type", "greeting");
+                response.put("sessionId", session.getId());
+                return ResponseEntity.ok(response);
+            }
+
+            // Live ticket status refresh request (fetch latest state from DB)
+            if (ticketContextService.hasActiveTicket(session) && analyzerService.isLiveStatusRequest(question)) {
+                Optional<TicketContextDTO> refreshedTicket = ticketContextService.refreshActiveTicket(session);
+                if (refreshedTicket.isPresent()) {
+                    String liveStatusResponse = ticketContextService.buildTicketAcknowledgement(refreshedTicket.get());
+                    sessionManager.updateConversationHistory(session, question, liveStatusResponse);
+                    ticketContextService.recordConversationForActiveTicket(
+                            session,
+                            Constants.CHANNEL_WEB,
+                            question,
+                            liveStatusResponse
+                    );
+
+                    response.put("message", liveStatusResponse);
+                    response.put("type", "ticket_status_update");
+                    response.put("ticketId", refreshedTicket.get().getTicketId());
+                    response.put("sessionId", session.getId());
                     return ResponseEntity.ok(response);
                 }
             }
 
-            // STEP 5: Handle regular questions
-            if (question == null || question.isBlank()) {
-                question = "Hello";
-            }
+            String conversationHistory = (String) session.getAttribute(Constants.SESSION_CONVERSATION_HISTORY);
+            String ticketAwareConversationHistory =
+                    ticketContextService.buildTicketAwarePromptContext(session, conversationHistory);
+            String ticketContext = sessionManager.getActiveTicketContext(session);
 
-            // Get conversation history from session
-            String conversationHistory = (String) session.getAttribute(
-                    Constants.SESSION_CONVERSATION_HISTORY
-            );
-            String lastResponse = (String) session.getAttribute(
-                    Constants.SESSION_LAST_RESPONSE
-            );
-
-            // Check if this is a follow-up question
+            String lastResponse = (String) session.getAttribute(Constants.SESSION_LAST_RESPONSE);
             boolean isFollowUp = analyzerService.isFollowUpQuestion(question, lastResponse);
             if (isFollowUp) {
                 System.out.println("Detected follow-up question indicating previous answer needs improvement");
             }
 
-            // Get AI response
             String documents = vectorSearchService.findSimilarData(question);
-            PromptTemplate template = new PromptTemplate(Constants.PROMPT);
-            Map<String, Object> promptParameters = new HashMap<>();
-            promptParameters.put("input", question);
-            promptParameters.put("documents", documents);
-            promptParameters.put("conversationHistory", conversationHistory != null ? conversationHistory : "No previous conversation");
+            String aiResponse;
 
-            String aiResponse = chatModel
-                    .call(template.create(promptParameters))
-                    .getResult()
-                    .getOutput()
-                    .getText();
+            if (documents == null || documents.isBlank()) {
+                aiResponse = Constants.NO_KNOWLEDGE_MATCH_RESPONSE;
+            } else {
+                aiResponse = generateRagResponse(
+                        question,
+                        documents,
+                        ticketAwareConversationHistory,
+                        ticketContext != null ? ticketContext : "No active ticket context"
+                );
+            }
 
-            // Format the AI response for better readability
             aiResponse = formatterService.formatResponse(aiResponse);
 
-            // Update conversation history
-            sessionManager.updateConversationHistory(session, question, aiResponse);
+            if (newlyDetectedTicket.isPresent()) {
+                String acknowledgement = ticketContextService.buildTicketAcknowledgement(newlyDetectedTicket.get());
+                if (analyzerService.isIdentifierOnlyMessage(question)) {
+                    aiResponse = acknowledgement + " I'll continue helping while your case is being worked on.";
+                } else {
+                    aiResponse = acknowledgement + "\n\n" + aiResponse;
+                }
+            }
 
-            // STEP 6: Check if AI doesn't know the answer
+            sessionManager.updateConversationHistory(session, question, aiResponse);
+            ticketContextService.recordConversationForActiveTicket(
+                    session,
+                    Constants.CHANNEL_WEB,
+                    question,
+                    aiResponse
+            );
+
             if (analyzerService.isUnknownResponse(aiResponse)) {
                 if (email != null && !email.isBlank() && EmailValidator.isValidEmail(email)) {
-                    // User provided email immediately
-                    ticketProcessorService.processSupportTicket(email, question, System.currentTimeMillis());
+                    ticketProcessorService.processSupportTicket(
+                            email,
+                            question,
+                            System.currentTimeMillis(),
+                            Constants.CHANNEL_WEB,
+                            aiResponse
+                    );
+                    ticketContextService.resolveFromIdentifiers(session, email, email);
 
-                    response.put("message", aiResponse + "\n\nWe've also forwarded your question to our support team at " + email);
+                    response.put("message", aiResponse + "\n\nI've also linked this to your support ticket under " + email
+                            + " so our agents can continue from this conversation without you repeating details.");
                     response.put("type", "support_ticket_created");
                 } else {
-                    // STEP 7: Store question in session and ask for email
                     sessionManager.storePendingQuestion(session, question);
-                    aiResponse += "\n\nPlease provide your email address so our support team can follow up with you directly.";
-
-                    response.put("message", aiResponse);
+                    response.put("message", aiResponse + "\n\nPlease share your email address so I can open a support ticket for follow-up.");
                     response.put("type", "email_required");
                     response.put("pendingQuestion", question);
                 }
             } else {
                 response.put("message", aiResponse);
-                response.put("type", "answer");
+                response.put("type", newlyDetectedTicket.isPresent() ? "ticket_context_loaded" : "answer");
             }
 
             response.put("sessionId", session.getId());
+            response.put("activeTicketId", sessionManager.getActiveTicketId(session));
             return ResponseEntity.ok(response);
 
         } catch (Exception e) {
@@ -190,5 +236,41 @@ public class JoinaiController {
             response.put("sessionId", session.getId());
             return ResponseEntity.internalServerError().body(response);
         }
+    }
+
+    private String generateRagResponse(
+            String question,
+            String documents,
+            String conversationHistory,
+            String ticketContext
+    ) {
+        try {
+            PromptTemplate template = new PromptTemplate(Constants.PROMPT);
+            Map<String, Object> promptParameters = new HashMap<>();
+            promptParameters.put("input", question);
+            promptParameters.put("documents", documents);
+            promptParameters.put("conversationHistory", conversationHistory);
+            promptParameters.put("ticketContext", ticketContext);
+
+            return chatModel
+                    .call(template.create(promptParameters))
+                    .getResult()
+                    .getOutput()
+                    .getText();
+        } catch (Exception e) {
+            System.err.println("Chat model call failed. Returning document-grounded fallback response: " + e.getMessage());
+            return buildDocumentGroundedFallback(documents);
+        }
+    }
+
+    private String buildDocumentGroundedFallback(String documents) {
+        if (documents == null || documents.isBlank()) {
+            return Constants.NO_KNOWLEDGE_MATCH_RESPONSE;
+        }
+        String compact = documents.replaceAll("\\s+", " ").trim();
+        if (compact.length() > 500) {
+            compact = compact.substring(0, 500) + "...";
+        }
+        return "Here is what I found in the support knowledge base: " + compact;
     }
 }

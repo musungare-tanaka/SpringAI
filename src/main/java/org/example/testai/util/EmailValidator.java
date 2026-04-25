@@ -12,14 +12,14 @@ public class EmailValidator {
     public static boolean isLikelyEmail(String text) {
         if (text == null) return false;
         String trimmedText = text.trim();
-        return ValidationPatterns.EMAIL_PATTERN.matcher(trimmedText).find();
+        return ValidationPatterns.EMAIL_EXTRACT_PATTERN.matcher(trimmedText).find();
     }
     
     public static String extractEmail(String text) {
         if (text == null || text.isBlank()) {
             return null;
         }
-        java.util.regex.Matcher matcher = ValidationPatterns.EMAIL_PATTERN.matcher(text.trim());
+        java.util.regex.Matcher matcher = ValidationPatterns.EMAIL_EXTRACT_PATTERN.matcher(text.trim());
         return matcher.find() ? matcher.group() : null;
     }
 }

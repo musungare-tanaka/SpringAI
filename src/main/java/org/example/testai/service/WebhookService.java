@@ -11,30 +11,28 @@ import java.time.LocalDateTime;
 @Service
 public class WebhookService {
 
-    @Value("${whatsapp.services.backend.url}")
+    @Value("${whatsapp.services.backend.url:http://localhost:8081/api/whatsapp/}")
     private String whatsapp_microservice_url;
 
     // to send WhatsApp message to the WhatsApp microservice
     public void sendToWhatsappMicroservice(String from, String message) {
 
-        System.out.println("Chat bot reply ........");
-        System.out.println("Message for whatsapp microservice: " +  message);
-
-
         WhatsAppResponseDTO response = new WhatsAppResponseDTO();
         response.setMessage(message);
-        response.setResponseText(message);  // If your receiver expects this field
+        response.setResponseText(message);
         response.setTimestamp(String.valueOf(LocalDateTime.now()));
         response.setRecipientPhone(from);
         try {
             RestTemplate restTemplate = new RestTemplate();
 
-            String url = whatsapp_microservice_url + "reply";
-            System.out.println(url);
+            String url = whatsapp_microservice_url.endsWith("/")
+                    ? whatsapp_microservice_url + "reply"
+                    : whatsapp_microservice_url + "/reply";
+
             restTemplate.postForObject(url, response, String.class);
 
         } catch (Exception e) {
-           // log.error("e: ", e);
+            log.warn("Failed to forward reply to WhatsApp microservice", e);
 
 
         }

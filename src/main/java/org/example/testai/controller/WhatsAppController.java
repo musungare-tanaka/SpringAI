@@ -29,18 +29,14 @@ public class WhatsAppController {
             HttpServletRequest httpRequest) throws Exception {
         // Get or create session
         HttpSession session = httpRequest.getSession(true);
-        System.out.println("Test from another microservice" +  request.getPhoneNumber());
         // Store phone number in session for context
         session.setAttribute("whatsappPhoneNumber", request.getPhoneNumber());
         // Process message
 
         if (Objects.equals(request.getMessage(), "[VOICE_NOTE]"))
         {
-            whatsAppMediaService.downloadFromMediaUrl(request);
-            System.out.println("***An audio is received ****");
-            System.out.println(request.getMediaUrl());
-            System.out.println(request.getMediaType());
-
+            WhatsAppResponseDTO response = whatsAppMediaService.downloadFromMediaUrl(request, session);
+            return ResponseEntity.ok(response);
 
         }
         WhatsAppResponseDTO response = whatsAppAdapterService.processWhatsAppMessage(request, session);

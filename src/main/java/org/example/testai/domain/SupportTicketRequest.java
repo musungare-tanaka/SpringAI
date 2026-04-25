@@ -1,14 +1,10 @@
 package org.example.testai.domain;
 
-import lombok.Data;
-import lombok.Getter;
-import lombok.Setter;
-
-
 public class SupportTicketRequest {
     private String email;
     private String subject;
     private String content;
+    private String source;
 
     public String getEmail() {
         return email;
@@ -32,5 +28,13 @@ public class SupportTicketRequest {
 
     public void setContent(String content) {
         this.content = content;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
     }
 }
